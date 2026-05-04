@@ -127,3 +127,33 @@
     @apply font-sans;
     }
 }
+
+/* Tiptap CollaborationCaret — Google-Docs-style remote cursors.
+   The extension renders <span.collaboration-carets__caret style="border-color: …">
+   wrapping <div.collaboration-carets__label style="background-color: …">. */
+.collaboration-carets__caret {
+  position: relative;
+  margin-inline: -1px;
+  border-left: 2px solid;
+  border-right: 2px solid;
+  border-top: 0;
+  border-bottom: 0;
+  word-break: normal;
+  pointer-events: none;
+}
+
+.collaboration-carets__label {
+  position: absolute;
+  top: -1.25rem;
+  left: -2px;
+  padding: 1px 6px;
+  border-radius: 3px 3px 3px 0;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: white;
+  user-select: none;
+  pointer-events: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
