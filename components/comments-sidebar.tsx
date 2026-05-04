@@ -251,10 +251,6 @@ export function CommentsSidebar({
     >
       {comments === undefined ? (
         <p className="text-xs text-muted-foreground">Loading…</p>
-      ) : threads.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          Select text and click Comment to add one.
-        </p>
       ) : (
         threads.map(({ threadId, thread }) => {
           const anchor = anchors.get(threadId)
