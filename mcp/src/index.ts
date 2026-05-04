@@ -5,11 +5,18 @@ import { z } from "zod";
 
 import {
   createDocument,
+  deleteAllComments,
   deleteComment,
+  deleteCommentThread,
+  deleteText,
   editComment,
+  findText,
   getConvexUrl,
   insertText,
+  insertTextAfter,
+  insertTextBefore,
   leaveComment,
+  leaveCommentOnText,
   listDocuments,
   readDocument,
   renameDocument,
@@ -99,6 +106,22 @@ server.registerTool(
 );
 
 server.registerTool(
+  "find_text",
+  {
+    title: "Find Text",
+    description:
+      "Find exact text in a document and return ProseMirror ranges plus nearby context.",
+    inputSchema: {
+      docId: z.string().min(1),
+      find: z.string().min(1),
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+  },
+  async ({ docId, find, limit }) =>
+    jsonResponse(await findText(docId, find, limit ?? 20)),
+);
+
+server.registerTool(
   "insert_text",
   {
     title: "Insert Text",
@@ -112,6 +135,42 @@ server.registerTool(
   },
   async ({ docId, position, text }) =>
     jsonResponse(await insertText(docId, position, text)),
+);
+
+server.registerTool(
+  "insert_text_before",
+  {
+    title: "Insert Text Before",
+    description:
+      "Insert text before the nth exact occurrence of text, without manually choosing positions.",
+    inputSchema: {
+      docId: z.string().min(1),
+      find: z.string().min(1),
+      text: z.string(),
+      occurrence: z.number().int().min(1).optional(),
+    },
+  },
+  async ({ docId, find, text, occurrence }) =>
+    jsonResponse(
+      await insertTextBefore(docId, find, text, occurrence ?? 1),
+    ),
+);
+
+server.registerTool(
+  "insert_text_after",
+  {
+    title: "Insert Text After",
+    description:
+      "Insert text after the nth exact occurrence of text, without manually choosing positions.",
+    inputSchema: {
+      docId: z.string().min(1),
+      find: z.string().min(1),
+      text: z.string(),
+      occurrence: z.number().int().min(1).optional(),
+    },
+  },
+  async ({ docId, find, text, occurrence }) =>
+    jsonResponse(await insertTextAfter(docId, find, text, occurrence ?? 1)),
 );
 
 server.registerTool(
@@ -151,6 +210,22 @@ server.registerTool(
 );
 
 server.registerTool(
+  "delete_text",
+  {
+    title: "Delete Text",
+    description:
+      "Delete the nth exact occurrence of text, without manually choosing positions.",
+    inputSchema: {
+      docId: z.string().min(1),
+      find: z.string().min(1),
+      occurrence: z.number().int().min(1).optional(),
+    },
+  },
+  async ({ docId, find, occurrence }) =>
+    jsonResponse(await deleteText(docId, find, occurrence ?? 1)),
+);
+
+server.registerTool(
   "leave_comment",
   {
     title: "Leave Comment",
@@ -171,6 +246,34 @@ server.registerTool(
         docId,
         from,
         to,
+        body,
+        author: author ?? "Agent",
+        threadId,
+      }),
+    ),
+);
+
+server.registerTool(
+  "leave_comment_on_text",
+  {
+    title: "Leave Comment On Text",
+    description:
+      "Anchor a comment to the nth exact occurrence of text, without manually choosing positions.",
+    inputSchema: {
+      docId: z.string().min(1),
+      find: z.string().min(1),
+      occurrence: z.number().int().min(1).optional(),
+      body: z.string().min(1),
+      author: z.string().min(1).optional(),
+      threadId: z.string().min(1).optional(),
+    },
+  },
+  async ({ docId, find, occurrence, body, author, threadId }) =>
+    jsonResponse(
+      await leaveCommentOnText({
+        docId,
+        find,
+        occurrence: occurrence ?? 1,
         body,
         author: author ?? "Agent",
         threadId,
@@ -220,6 +323,36 @@ server.registerTool(
     },
   },
   async ({ commentId }) => jsonResponse(await deleteComment(commentId)),
+);
+
+server.registerTool(
+  "delete_comment_thread",
+  {
+    title: "Delete Comment Thread",
+    description:
+      "Delete every comment row in a thread and remove the thread's text anchor mark.",
+    inputSchema: {
+      docId: z.string().min(1),
+      threadId: z.string().min(1),
+    },
+  },
+  async ({ docId, threadId }) =>
+    jsonResponse(await deleteCommentThread(docId, threadId)),
+);
+
+server.registerTool(
+  "delete_all_comments",
+  {
+    title: "Delete All Comments",
+    description:
+      "Delete all comment rows in a document and remove comment anchor marks.",
+    inputSchema: {
+      docId: z.string().min(1),
+      includeResolved: z.boolean().optional(),
+    },
+  },
+  async ({ docId, includeResolved }) =>
+    jsonResponse(await deleteAllComments(docId, includeResolved ?? true)),
 );
 
 server.registerTool(

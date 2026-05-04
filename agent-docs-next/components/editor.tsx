@@ -2,8 +2,9 @@
 
 import CollaborationCaret from "@tiptap/extension-collaboration-caret"
 import Collaboration from "@tiptap/extension-collaboration"
-import { EditorContent, useEditor, useEditorState } from "@tiptap/react"
+import { EditorContent, useEditor } from "@tiptap/react"
 import StarterKit from "@tiptap/starter-kit"
+import type { Preloaded } from "convex/react"
 import { useMutation } from "convex/react"
 import { MessageSquarePlus } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
@@ -14,7 +15,10 @@ import { CommentsSidebar } from "@/components/comments-sidebar"
 import { Button } from "@/components/ui/button"
 import { api } from "@/convex/_generated/api"
 import { Id } from "@/convex/_generated/dataModel"
-import { getCommentAnchors } from "@/lib/comment-anchors"
+import {
+  type CommentAnchor,
+  getCommentAnchors,
+} from "@/lib/comment-anchors"
 import { Comment } from "@/lib/extensions/comment"
 import { DraftCommentHighlight } from "@/lib/extensions/draft-comment-highlight"
 import { LocalUser } from "@/lib/user"
@@ -61,11 +65,13 @@ export function Editor({
   ydoc,
   awareness,
   user,
+  preloadedComments,
 }: {
   docId: Id<"documents">
   ydoc: Y.Doc
   awareness: Awareness
   user: LocalUser
+  preloadedComments: Preloaded<typeof api.comments.list>
 }) {
   const editor = useEditor(
     {
@@ -91,16 +97,11 @@ export function Editor({
     [ydoc, awareness]
   )
 
-  const anchors = useEditorState({
-    editor,
-    selector: ({ editor }) =>
-      editor ? getCommentAnchors(editor) : new Map<string, never>(),
-  }) as ReturnType<typeof getCommentAnchors>
-
   const addComment = useMutation(api.comments.add)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [draftBody, setDraftBody] = useState("")
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null)
+  const [anchors, setAnchors] = useState<Map<string, CommentAnchor>>(new Map())
   const [anchorTops, setAnchorTops] = useState<Map<string, number>>(new Map())
 
   const railRef = useRef<HTMLDivElement>(null)
@@ -124,6 +125,32 @@ export function Editor({
     draft && floaterTop !== null
       ? { top: floaterTop, height: draftHeight || ESTIMATED_DRAFT_HEIGHT }
       : null
+
+  useEffect(() => {
+    if (!editor) return
+    let frame: number | null = null
+
+    const scheduleUpdate = () => {
+      if (frame !== null) cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        frame = null
+        setAnchors(getCommentAnchors(editor))
+      })
+    }
+
+    scheduleUpdate()
+    editor.on("transaction", scheduleUpdate)
+    editor.on("update", scheduleUpdate)
+    editor.on("selectionUpdate", scheduleUpdate)
+    ydoc.on("update", scheduleUpdate)
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame)
+      editor.off("transaction", scheduleUpdate)
+      editor.off("update", scheduleUpdate)
+      editor.off("selectionUpdate", scheduleUpdate)
+      ydoc.off("update", scheduleUpdate)
+    }
+  }, [editor, ydoc])
 
   useEffect(() => {
     if (!editor) return
@@ -332,6 +359,7 @@ export function Editor({
         <div className="pl-10">
           <CommentsSidebar
             docId={docId}
+            preloadedComments={preloadedComments}
             anchors={anchors}
             anchorTops={anchorTops}
             blockedRange={draftBlock}

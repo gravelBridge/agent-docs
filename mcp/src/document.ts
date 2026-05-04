@@ -316,6 +316,71 @@ function buildTextIndex(doc: ProseMirrorNode) {
   return { text: chars.join(""), positions };
 }
 
+function textMatchContext(indexText: string, from: number, to: number) {
+  const radius = 40;
+  const beforeStart = Math.max(0, from - radius);
+  const afterEnd = Math.min(indexText.length, to + radius);
+
+  return {
+    before: indexText.slice(beforeStart, from),
+    matchedText: indexText.slice(from, to),
+    after: indexText.slice(to, afterEnd),
+    context: indexText.slice(beforeStart, afterEnd),
+  };
+}
+
+function findTextMatches(
+  doc: ProseMirrorNode,
+  find: string,
+  limit: number,
+) {
+  if (!find) throw new Error("find must not be empty.");
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw new Error("limit must be an integer greater than 0.");
+  }
+
+  const index = buildTextIndex(doc);
+  const matches: {
+    occurrence: number;
+    from: number;
+    to: number;
+    indexFrom: number;
+    indexTo: number;
+    before: string;
+    matchedText: string;
+    after: string;
+    context: string;
+  }[] = [];
+
+  let searchFrom = 0;
+  let totalOccurrences = 0;
+  while (searchFrom <= index.text.length) {
+    const found = index.text.indexOf(find, searchFrom);
+    if (found === -1) break;
+
+    totalOccurrences += 1;
+    if (matches.length < limit) {
+      const indexTo = found + find.length;
+      matches.push({
+        occurrence: totalOccurrences,
+        from: index.positions[found],
+        to: index.positions[indexTo - 1] + 1,
+        indexFrom: found,
+        indexTo,
+        ...textMatchContext(index.text, found, indexTo),
+      });
+    }
+    searchFrom = found + find.length;
+  }
+
+  return {
+    plainText: index.text,
+    matches,
+    totalOccurrences,
+    hasMore: totalOccurrences > matches.length,
+  };
+}
+
 function findTextRange(
   doc: ProseMirrorNode,
   find: string,
@@ -342,6 +407,23 @@ function findTextRange(
     from: index.positions[found],
     to: index.positions[found + find.length - 1] + 1,
   };
+}
+
+function removeCommentMarks(
+  transaction: Transaction,
+  doc: ProseMirrorNode,
+  threadIds?: string[],
+) {
+  if (!threadIds) {
+    return transaction.removeMark(0, doc.content.size, schema.marks.comment);
+  }
+
+  let next = transaction;
+  for (const threadId of threadIds) {
+    const mark = schema.marks.comment.create({ threadId });
+    next = next.removeMark(0, doc.content.size, mark);
+  }
+  return next;
 }
 
 function summarizeDocument(
@@ -437,6 +519,21 @@ export async function readDocument(docId: string, includeJson = false) {
   return summarizeDocument(doc, pmDoc, comments, includeJson);
 }
 
+export async function findText(docId: string, find: string, limit = 20) {
+  const { doc, pmDoc } = await loadDocument(docId);
+  const result = findTextMatches(pmDoc, find, limit);
+  return {
+    docId,
+    title: doc.title,
+    find,
+    limit,
+    matchCount: result.matches.length,
+    totalOccurrences: result.totalOccurrences,
+    hasMore: result.hasMore,
+    matches: result.matches,
+  };
+}
+
 export async function insertText(
   docId: string,
   position: number,
@@ -462,6 +559,54 @@ export async function replaceRange(
   return { docId, from, to, replacementText: text, ...result };
 }
 
+export async function insertTextBefore(
+  docId: string,
+  find: string,
+  text: string,
+  occurrence = 1,
+) {
+  let matchedRange: { from: number; to: number } | null = null;
+  let insertedAt = 0;
+  const result = await applyTransaction(docId, (state) => {
+    matchedRange = findTextRange(state.doc, find, occurrence);
+    insertedAt = matchedRange.from;
+    return state.tr.insertText(text, matchedRange.from);
+  });
+  return {
+    docId,
+    find,
+    occurrence,
+    insertedText: text,
+    insertedAt,
+    matchedRange,
+    ...result,
+  };
+}
+
+export async function insertTextAfter(
+  docId: string,
+  find: string,
+  text: string,
+  occurrence = 1,
+) {
+  let matchedRange: { from: number; to: number } | null = null;
+  let insertedAt = 0;
+  const result = await applyTransaction(docId, (state) => {
+    matchedRange = findTextRange(state.doc, find, occurrence);
+    insertedAt = matchedRange.to;
+    return state.tr.insertText(text, matchedRange.to);
+  });
+  return {
+    docId,
+    find,
+    occurrence,
+    insertedText: text,
+    insertedAt,
+    matchedRange,
+    ...result,
+  };
+}
+
 export async function replaceText(
   docId: string,
   find: string,
@@ -479,6 +624,25 @@ export async function replaceText(
     replacement,
     occurrence,
     ...(matchedRange ?? {}),
+    ...result,
+  };
+}
+
+export async function deleteText(
+  docId: string,
+  find: string,
+  occurrence = 1,
+) {
+  let matchedRange: { from: number; to: number } | null = null;
+  const result = await applyTransaction(docId, (state) => {
+    matchedRange = findTextRange(state.doc, find, occurrence);
+    return state.tr.delete(matchedRange.from, matchedRange.to);
+  });
+  return {
+    docId,
+    find,
+    occurrence,
+    deletedRange: matchedRange,
     ...result,
   };
 }
@@ -512,6 +676,46 @@ export async function leaveComment({
   return { docId, threadId, commentId, from, to, body, author, ...result };
 }
 
+export async function leaveCommentOnText({
+  docId,
+  find,
+  occurrence = 1,
+  body,
+  author,
+  threadId = randomUUID(),
+}: {
+  docId: string;
+  find: string;
+  occurrence?: number;
+  body: string;
+  author: string;
+  threadId?: string;
+}) {
+  let matchedRange: { from: number; to: number } | null = null;
+  const result = await applyTransaction(docId, (state) => {
+    matchedRange = findTextRange(state.doc, find, occurrence);
+    const mark = schema.marks.comment.create({ threadId });
+    return state.tr.addMark(matchedRange.from, matchedRange.to, mark);
+  });
+  const commentId = await getClient().mutation(refs.comments.add, {
+    docId,
+    threadId,
+    author,
+    body,
+  });
+  return {
+    docId,
+    threadId,
+    commentId,
+    find,
+    occurrence,
+    matchedRange,
+    body,
+    author,
+    ...result,
+  };
+}
+
 export async function replyToComment(
   docId: string,
   threadId: string,
@@ -535,6 +739,63 @@ export async function editComment(commentId: string, body: string) {
 export async function deleteComment(commentId: string) {
   await getClient().mutation(refs.comments.remove, { commentId });
   return { commentId, deleted: true };
+}
+
+export async function deleteCommentThread(docId: string, threadId: string) {
+  const { comments } = await loadDocument(docId);
+  const threadComments = comments.filter((comment) => comment.threadId === threadId);
+
+  await Promise.all(
+    threadComments.map((comment) =>
+      getClient().mutation(refs.comments.remove, { commentId: comment._id }),
+    ),
+  );
+
+  const result = await applyTransaction(docId, (state) =>
+    removeCommentMarks(state.tr, state.doc, [threadId]),
+  );
+
+  return {
+    docId,
+    threadId,
+    deletedComments: threadComments.length,
+    ...result,
+  };
+}
+
+export async function deleteAllComments(
+  docId: string,
+  includeResolved = true,
+) {
+  const { comments } = await loadDocument(docId);
+  const commentsToDelete = includeResolved
+    ? comments
+    : comments.filter((comment) => !comment.resolved);
+  const threadIds = Array.from(
+    new Set(commentsToDelete.map((comment) => comment.threadId)),
+  );
+
+  await Promise.all(
+    commentsToDelete.map((comment) =>
+      getClient().mutation(refs.comments.remove, { commentId: comment._id }),
+    ),
+  );
+
+  const result = await applyTransaction(docId, (state) =>
+    removeCommentMarks(
+      state.tr,
+      state.doc,
+      includeResolved ? undefined : threadIds,
+    ),
+  );
+
+  return {
+    docId,
+    includeResolved,
+    deletedComments: commentsToDelete.length,
+    deletedThreads: threadIds.length,
+    ...result,
+  };
 }
 
 export async function resolveThread(

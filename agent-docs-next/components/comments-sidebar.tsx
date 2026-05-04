@@ -1,7 +1,8 @@
 "use client"
 
 import { Editor } from "@tiptap/react"
-import { useMutation, useQuery } from "convex/react"
+import type { Preloaded } from "convex/react"
+import { useMutation, usePreloadedQuery } from "convex/react"
 import { Check } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
@@ -138,6 +139,7 @@ function layoutThreadPositions(
 
 export function CommentsSidebar({
   docId,
+  preloadedComments,
   anchors,
   anchorTops,
   blockedRange,
@@ -147,6 +149,7 @@ export function CommentsSidebar({
   onSelectThread,
 }: {
   docId: Id<"documents">
+  preloadedComments: Preloaded<typeof api.comments.list>
   anchors: Map<string, CommentAnchor>
   anchorTops: Map<string, number>
   blockedRange: BlockedRange | null
@@ -155,15 +158,15 @@ export function CommentsSidebar({
   activeThreadId: string | null
   onSelectThread: (threadId: string | null) => void
 }) {
-  const comments = useQuery(api.comments.list, { docId })
+  const comments = usePreloadedQuery(preloadedComments)
   const addComment = useMutation(api.comments.add)
   const resolveThread = useMutation(api.comments.resolveThread)
   const [threadHeights, setThreadHeights] = useState<Record<string, number>>({})
-  type Comment = NonNullable<typeof comments>[number]
+  type Comment = (typeof comments)[number]
 
   const grouped = useMemo(() => {
     const next = new Map<string, Comment[]>()
-    for (const c of comments ?? []) {
+    for (const c of comments) {
       if (c.resolved) continue
       const arr = next.get(c.threadId) ?? []
       arr.push(c)
@@ -249,48 +252,44 @@ export function CommentsSidebar({
       className="relative"
       style={threads.length > 0 ? { minHeight: layout.height } : undefined}
     >
-      {comments === undefined ? (
-        <p className="text-xs text-muted-foreground">Loading…</p>
-      ) : (
-        threads.map(({ threadId, thread }) => {
-          const anchor = anchors.get(threadId)
-          const top = layout.positions.get(threadId) ?? 0
+      {threads.map(({ threadId, thread }) => {
+        const anchor = anchors.get(threadId)
+        const top = layout.positions.get(threadId) ?? 0
 
-          return (
-            <Thread
-              key={threadId}
-              threadId={threadId}
-              comments={thread}
-              quote={anchor?.text}
-              orphaned={!anchor}
-              top={top}
-              active={activeThreadId === threadId}
-              onHeightChange={onThreadHeightChange}
-              onSelect={() => {
-                onSelectThread(threadId)
-                scrollEditorTo(threadId)
-              }}
-              onReply={(body) =>
-                addComment({
-                  docId,
-                  threadId,
-                  author: user.name,
-                  body,
-                })
+        return (
+          <Thread
+            key={threadId}
+            threadId={threadId}
+            comments={thread}
+            quote={anchor?.text}
+            orphaned={!anchor}
+            top={top}
+            active={activeThreadId === threadId}
+            onHeightChange={onThreadHeightChange}
+            onSelect={() => {
+              onSelectThread(threadId)
+              scrollEditorTo(threadId)
+            }}
+            onReply={(body) =>
+              addComment({
+                docId,
+                threadId,
+                author: user.name,
+                body,
+              })
+            }
+            onResolve={async () => {
+              await resolveThread({ docId, threadId, resolved: true })
+              if (editor) {
+                editor.chain().unsetComment(threadId).run()
               }
-              onResolve={async () => {
-                await resolveThread({ docId, threadId, resolved: true })
-                if (editor) {
-                  editor.chain().unsetComment(threadId).run()
-                }
-                if (activeThreadId === threadId) {
-                  onSelectThread(null)
-                }
-              }}
-            />
-          )
-        })
-      )}
+              if (activeThreadId === threadId) {
+                onSelectThread(null)
+              }
+            }}
+          />
+        )
+      })}
     </aside>
   )
 }
