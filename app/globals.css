@@ -139,11 +139,19 @@
   border-top: 0;
   border-bottom: 0;
   word-break: normal;
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+.collaboration-carets__caret::after {
+  content: "";
+  position: absolute;
+  inset: -0.35rem -0.4rem;
 }
 
 .collaboration-carets__label {
+  display: none;
   position: absolute;
+  z-index: 1;
   top: -1.25rem;
   left: -2px;
   padding: 1px 6px;
@@ -155,5 +163,39 @@
   color: white;
   user-select: none;
   pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(2px);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    visibility 120ms step-end;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.collaboration-carets__caret:hover .collaboration-carets__label {
+  display: block;
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease,
+    visibility 0ms;
+}
+
+/* Comment marks: emphasised highlight for the currently active thread. */
+[data-thread-id].is-active-comment {
+  background-color: oklch(0.92 0.18 95);
+  border-bottom-color: oklch(0.7 0.18 80);
+}
+
+.dark [data-thread-id].is-active-comment {
+  background-color: oklch(0.45 0.13 90);
+  border-bottom-color: oklch(0.78 0.18 85);
+}
+
+[data-draft-comment] {
+  background-color: Highlight;
+  color: HighlightText;
 }

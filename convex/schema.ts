@@ -14,6 +14,7 @@ export default defineSchema({
 
   presence: defineTable({
     docId: v.id("documents"),
+    sessionId: v.string(),
     clientId: v.float64(),
     name: v.string(),
     color: v.string(),
@@ -21,7 +22,7 @@ export default defineSchema({
     updatedAt: v.float64(),
   })
     .index("by_doc", ["docId"])
-    .index("by_doc_client", ["docId", "clientId"]),
+    .index("by_doc_session", ["docId", "sessionId"]),
 
   comments: defineTable({
     docId: v.id("documents"),

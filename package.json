@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@tiptap/core": "^3.22.5",
+    "@tiptap/extension-bubble-menu": "^3.22.5",
     "@tiptap/extension-collaboration": "^3.22.5",
     "@tiptap/extension-collaboration-caret": "^3.22.5",
     "@tiptap/pm": "^3.22.5",
