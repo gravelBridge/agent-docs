@@ -142,6 +142,7 @@ export function CommentsSidebar({
   preloadedComments,
   anchors,
   anchorTops,
+  anchorsReady,
   blockedRange,
   user,
   editor,
@@ -152,6 +153,7 @@ export function CommentsSidebar({
   preloadedComments: Preloaded<typeof api.comments.list>
   anchors: Map<string, CommentAnchor>
   anchorTops: Map<string, number>
+  anchorsReady: boolean
   blockedRange: BlockedRange | null
   user: LocalUser
   editor: Editor | null
@@ -181,24 +183,40 @@ export function CommentsSidebar({
   const threads = useMemo(
     () =>
       Array.from(grouped.entries())
-        .map(([threadId, thread]) => ({
-          threadId,
-          thread,
-          anchorTop: anchorTops.get(threadId) ?? null,
-          firstCreatedAt: thread[0]?._creationTime ?? 0,
-        }))
+        .map(([threadId, thread]) => {
+          const anchor = anchors.get(threadId) ?? null
+          return {
+            threadId,
+            thread,
+            anchorTop: anchorTops.get(threadId) ?? null,
+            anchorFrom: anchor?.from ?? null,
+            firstCreatedAt: thread[0]?._creationTime ?? 0,
+          }
+        })
         .sort((a, b) => {
-          if (a.anchorTop !== null && b.anchorTop !== null) {
+          const aAnchorPosition = a.anchorTop ?? a.anchorFrom
+          const bAnchorPosition = b.anchorTop ?? b.anchorFrom
+
+          if (aAnchorPosition !== null && bAnchorPosition !== null) {
             return (
-              a.anchorTop - b.anchorTop || a.firstCreatedAt - b.firstCreatedAt
+              aAnchorPosition - bAnchorPosition ||
+              a.firstCreatedAt - b.firstCreatedAt
             )
           }
-          if (a.anchorTop !== null) return -1
-          if (b.anchorTop !== null) return 1
+          if (aAnchorPosition !== null) return -1
+          if (bAnchorPosition !== null) return 1
           return b.firstCreatedAt - a.firstCreatedAt
         }),
-    [anchorTops, grouped]
+    [anchorTops, anchors, grouped]
   )
+
+  const threadsReady =
+    anchorsReady &&
+    threads.every(
+      (thread) =>
+        !anchors.has(thread.threadId) || anchorTops.has(thread.threadId)
+    )
+  const [animateLayout, setAnimateLayout] = useState(false)
 
   const layout = useMemo(() => {
     const firstOrphanTop = threads.reduce((top, thread) => {
@@ -238,6 +256,12 @@ export function CommentsSidebar({
     []
   )
 
+  useEffect(() => {
+    if (!threadsReady || animateLayout) return
+    const frame = requestAnimationFrame(() => setAnimateLayout(true))
+    return () => cancelAnimationFrame(frame)
+  }, [animateLayout, threadsReady])
+
   function scrollEditorTo(threadId: string) {
     if (!editor) return
     const el = editor.view.dom.querySelector(
@@ -250,9 +274,13 @@ export function CommentsSidebar({
     <aside
       aria-label="Comments"
       className="relative"
-      style={threads.length > 0 ? { minHeight: layout.height } : undefined}
+      style={
+        threadsReady && threads.length > 0
+          ? { minHeight: layout.height }
+          : undefined
+      }
     >
-      {threads.map(({ threadId, thread }) => {
+      {threadsReady && threads.map(({ threadId, thread }) => {
         const anchor = anchors.get(threadId)
         const top = layout.positions.get(threadId) ?? 0
 
@@ -264,6 +292,7 @@ export function CommentsSidebar({
             quote={anchor?.text}
             orphaned={!anchor}
             top={top}
+            animateLayout={animateLayout}
             active={activeThreadId === threadId}
             onHeightChange={onThreadHeightChange}
             onSelect={() => {
@@ -300,6 +329,7 @@ function Thread({
   quote,
   orphaned,
   top,
+  animateLayout,
   active,
   onHeightChange,
   onSelect,
@@ -311,6 +341,7 @@ function Thread({
   quote: string | undefined
   orphaned: boolean
   top: number
+  animateLayout: boolean
   active: boolean
   onHeightChange: (threadId: string, height: number) => void
   onSelect: () => void
@@ -346,7 +377,9 @@ function Thread({
     <div
       ref={ref}
       className={cn(
-        "absolute inset-x-0 cursor-pointer rounded-md border border-border bg-card p-3 text-sm transition-[top,box-shadow] duration-200 ease-out",
+        "absolute inset-x-0 cursor-pointer rounded-md border border-border bg-card p-3 text-sm",
+        animateLayout &&
+          "transition-[top,box-shadow] duration-200 ease-out",
         active && "shadow-md ring-2 ring-yellow-500/70"
       )}
       onClick={onSelect}

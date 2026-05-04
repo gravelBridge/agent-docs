@@ -103,6 +103,7 @@ export function Editor({
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null)
   const [anchors, setAnchors] = useState<Map<string, CommentAnchor>>(new Map())
   const [anchorTops, setAnchorTops] = useState<Map<string, number>>(new Map())
+  const [anchorsReady, setAnchorsReady] = useState(false)
 
   const railRef = useRef<HTMLDivElement>(null)
   const draftRef = useRef<HTMLDivElement>(null)
@@ -134,7 +135,30 @@ export function Editor({
       if (frame !== null) cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
         frame = null
-        setAnchors(getCommentAnchors(editor))
+        const nextAnchors = getCommentAnchors(editor)
+        const rail = railRef.current
+        const nextAnchorTops = new Map<string, number>()
+
+        if (rail) {
+          const rect = rail.getBoundingClientRect()
+          for (const anchor of nextAnchors.values()) {
+            try {
+              const coords = editor.view.coordsAtPos(anchor.from)
+              nextAnchorTops.set(
+                anchor.threadId,
+                Math.round(coords.top - rect.top)
+              )
+            } catch {
+              // Positions can be temporarily unavailable while ProseMirror remounts.
+            }
+          }
+        }
+
+        setAnchors(nextAnchors)
+        setAnchorTops((prev) =>
+          areTopMapsEqual(prev, nextAnchorTops) ? prev : nextAnchorTops
+        )
+        setAnchorsReady(true)
       })
     }
 
@@ -143,12 +167,16 @@ export function Editor({
     editor.on("update", scheduleUpdate)
     editor.on("selectionUpdate", scheduleUpdate)
     ydoc.on("update", scheduleUpdate)
+    window.addEventListener("resize", scheduleUpdate)
+    window.addEventListener("scroll", scheduleUpdate, true)
     return () => {
       if (frame !== null) cancelAnimationFrame(frame)
       editor.off("transaction", scheduleUpdate)
       editor.off("update", scheduleUpdate)
       editor.off("selectionUpdate", scheduleUpdate)
       ydoc.off("update", scheduleUpdate)
+      window.removeEventListener("resize", scheduleUpdate)
+      window.removeEventListener("scroll", scheduleUpdate, true)
     }
   }, [editor, ydoc])
 
@@ -227,36 +255,6 @@ export function Editor({
       window.removeEventListener("scroll", update, true)
     }
   }, [editor, draft])
-
-  useEffect(() => {
-    if (!editor) return
-    const update = () => {
-      const rail = railRef.current
-      if (!rail) return
-      const rect = rail.getBoundingClientRect()
-      const next = new Map<string, number>()
-      for (const anchor of anchors.values()) {
-        try {
-          const coords = editor.view.coordsAtPos(anchor.from)
-          next.set(anchor.threadId, Math.round(coords.top - rect.top))
-        } catch {
-          // Positions can be temporarily unavailable while ProseMirror remounts.
-        }
-      }
-      setAnchorTops((prev) => (areTopMapsEqual(prev, next) ? prev : next))
-    }
-    update()
-    editor.on("update", update)
-    editor.on("selectionUpdate", update)
-    window.addEventListener("resize", update)
-    window.addEventListener("scroll", update, true)
-    return () => {
-      editor.off("update", update)
-      editor.off("selectionUpdate", update)
-      window.removeEventListener("resize", update)
-      window.removeEventListener("scroll", update, true)
-    }
-  }, [editor, anchors])
 
   function startComment() {
     if (!editor) return
@@ -362,6 +360,7 @@ export function Editor({
             preloadedComments={preloadedComments}
             anchors={anchors}
             anchorTops={anchorTops}
+            anchorsReady={anchorsReady}
             blockedRange={draftBlock}
             user={user}
             editor={editor}
