@@ -25,14 +25,26 @@ export const add = mutation({
 });
 
 export const resolveThread = mutation({
-  args: { docId: v.id("documents"), threadId: v.string(), resolved: v.boolean() },
+  args: {
+    docId: v.id("documents"),
+    threadId: v.string(),
+    resolved: v.boolean(),
+  },
   handler: async (ctx, { docId, threadId, resolved }) => {
     const rows = await ctx.db
       .query("comments")
-      .withIndex("by_thread", (q) => q.eq("threadId", threadId))
-      .filter((q) => q.eq(q.field("docId"), docId))
+      .withIndex("by_doc_and_thread", (q) =>
+        q.eq("docId", docId).eq("threadId", threadId),
+      )
       .collect();
     await Promise.all(rows.map((r) => ctx.db.patch(r._id, { resolved })));
+  },
+});
+
+export const edit = mutation({
+  args: { commentId: v.id("comments"), body: v.string() },
+  handler: async (ctx, { commentId, body }) => {
+    await ctx.db.patch(commentId, { body });
   },
 });
 

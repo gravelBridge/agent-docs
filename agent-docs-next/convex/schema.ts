@@ -32,5 +32,6 @@ export default defineSchema({
     resolved: v.boolean(),
   })
     .index("by_doc", ["docId"])
-    .index("by_thread", ["threadId"]),
+    .index("by_thread", ["threadId"])
+    .index("by_doc_and_thread", ["docId", "threadId"]),
 });
